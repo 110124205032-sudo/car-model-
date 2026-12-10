@@ -1,0 +1,2113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tesla Cybertruck — 3D Studio Build</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #dfe4ea;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      color: #181a1d;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #canvas-container {
+      width: 100%;
+      height: 100%;
+      position: relative;
+      cursor: grab;
+    }
+
+    #canvas-container:active {
+      cursor: grabbing;
+    }
+
+    .hud-header {
+      position: absolute;
+      top: 20px;
+      left: 24px;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .hud-title {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #181a1d;
+    }
+
+    .hud-subtitle {
+      font-size: 12px;
+      font-weight: 500;
+      color: #545b64;
+      letter-spacing: 0.02em;
+    }
+
+    .hud-controls {
+      position: absolute;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 8px;
+      max-width: calc(100vw - 24px);
+      padding: 8px 14px;
+      background: rgba(255, 255, 255, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(24, 26, 29, 0.08);
+      border-radius: 999px;
+      box-shadow: 0 8px 24px rgba(15, 20, 28, 0.08);
+    }
+
+    .hud-hint {
+      font-size: 12px;
+      color: #4d545d;
+      padding: 0 8px;
+      white-space: nowrap;
+    }
+
+    .hud-divider {
+      width: 1px;
+      height: 16px;
+      background: rgba(24, 26, 29, 0.12);
+    }
+
+    .hud-btn {
+      appearance: none;
+      border: 1px solid rgba(24, 26, 29, 0.14);
+      background: #ffffff;
+      color: #181a1d;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 13px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      white-space: nowrap;
+    }
+
+    .hud-btn:hover {
+      background: #181a1d;
+      color: #ffffff;
+      border-color: #181a1d;
+    }
+
+    .hud-btn.active {
+      background: #181a1d;
+      color: #ffffff;
+      border-color: #181a1d;
+    }
+
+    @media (max-width: 640px) {
+      .hud-hint {
+        display: none;
+      }
+      .hud-divider {
+        display: none;
+      }
+      .hud-header {
+        top: 14px;
+        left: 16px;
+      }
+      .hud-controls {
+        bottom: 16px;
+      }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div class="hud-header">
+    <div class="hud-title">Cybertruck — 3D Studio Spec</div>
+    <div class="hud-subtitle">5.68 m L × 2.03 m W × 1.88 m H · Blueprint Proportions</div>
+  </div>
+
+  <div class="hud-controls">
+    <span class="hud-hint">Drag to spin · Scroll to zoom</span>
+    <div class="hud-divider"></div>
+    <button class="hud-btn view-btn active" data-view="threeQuarter" type="button">3/4</button>
+    <button class="hud-btn view-btn" data-view="front" type="button">Front</button>
+    <button class="hud-btn view-btn" data-view="rear" type="button">Rear</button>
+    <button class="hud-btn view-btn" data-view="side" type="button">Side</button>
+    <button class="hud-btn view-btn" data-view="top" type="button">Top</button>
+    <div class="hud-divider"></div>
+    <button id="btn-autoturn" class="hud-btn active" type="button">Auto-Turn: On</button>
+    <button id="btn-reset" class="hud-btn" type="button">Reset View</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // =========================================================================
+    // 1. EXACT VEHICLE DIMENSIONS (METERS)
+    // =========================================================================
+    const SPEC = {
+      length: 5.68,           // +2.84 front to -2.84 rear (blueprint 231.7")
+      bodyWidth: 2.03,        // 2.03 m body width (+/- 1.015 m, blueprint 79.8")
+      height: 1.88,           // 1.88 m apex height (blueprint 75.0" ratio)
+      wheelbase: 3.67,        // +1.91 front axle to -1.76 rear axle (blueprint 149.9" ratio)
+      trackWidth: 1.70,       // +/- 0.85 m wheel centerlines (blueprint 66.7" ratio)
+      zFront: 2.84,
+      zRear: -2.84,
+      zFrontAxle: 1.91,       // Front overhang = 0.93 m (blueprint 37.8" ratio)
+      zRearAxle: -1.76,       // Rear overhang = 1.08 m (blueprint 44.0" ratio)
+      tireRadius: 0.44,       // 0.88 m overall tire diameter
+      tireWidth: 0.285,       // 285/65R20 tire section width
+      rimRadius: 0.265        // 20-inch alloy rim + flange
+    };
+
+    // =========================================================================
+    // 2. SCENE, RENDERER & STUDIO CAMERA SETUP
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xe3e7ec);
+    scene.fog = new THREE.FogExp2(0xe3e7ec, 0.022);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance'
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    container.appendChild(renderer.domElement);
+
+    const camera = new THREE.PerspectiveCamera(
+      36,
+      window.innerWidth / window.innerHeight,
+      0.1,
+      80
+    );
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.enablePan = false;
+    controls.minDistance = 3.6;
+    controls.maxDistance = 16.5;
+    controls.minPolarAngle = 0.02;
+    controls.maxPolarAngle = Math.PI * 0.486;
+
+    const DEFAULT_TARGET = new THREE.Vector3(0, 0.84, 0.08);
+    function getViewPreset(viewName = 'threeQuarter') {
+      const aspect = window.innerWidth / window.innerHeight;
+      const zoomScale = aspect < 1.1 ? Math.min(1.6, 1.15 / Math.max(aspect, 0.55)) : 1.0;
+
+      switch (viewName) {
+        case 'front':
+          return {
+            target: new THREE.Vector3(0, 0.90, 0.0),
+            pos: new THREE.Vector3(0, 1.42 * zoomScale, 6.4 * zoomScale)
+          };
+        case 'rear':
+          return {
+            target: new THREE.Vector3(0, 0.90, 0.0),
+            pos: new THREE.Vector3(0, 1.48 * zoomScale, -6.5 * zoomScale)
+          };
+        case 'side':
+          return {
+            target: new THREE.Vector3(0, 0.88, 0.0),
+            pos: new THREE.Vector3(9.6 * zoomScale, 1.45 * zoomScale, 0.0)
+          };
+        case 'top':
+          return {
+            target: new THREE.Vector3(0, 0.84, 0.0),
+            pos: new THREE.Vector3(0.01, 10.4 * zoomScale, 0.22)
+          };
+        case 'threeQuarter':
+        default:
+          return {
+            target: DEFAULT_TARGET.clone(),
+            pos: new THREE.Vector3(4.95 * zoomScale, 2.08 * zoomScale, 5.45 * zoomScale)
+          };
+      }
+    }
+
+    function resetCameraView() {
+      const preset = getViewPreset('threeQuarter');
+      controls.target.copy(preset.target);
+      camera.position.copy(preset.pos);
+      controls.update();
+    }
+    resetCameraView();
+
+    // =========================================================================
+    // 3. PROCEDURAL STUDIO ENVIRONMENT & MICRO-BRUSHED METAL TEXTURES
+    // =========================================================================
+    function createStudioEnvironment() {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      pmrem.compileEquirectangularShader();
+
+      const envScene = new THREE.Scene();
+      envScene.background = new THREE.Color(0xd0d8e2);
+
+      // Soft studio dome gradient (cool-silver zenith to grounded slate bounce for distinct panel contrast)
+      const domeGeo = new THREE.SphereGeometry(20, 32, 24);
+      const domeMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        uniforms: {
+          topColor: { value: new THREE.Color(0xf4f8fd) },
+          horizonColor: { value: new THREE.Color(0xc8d2de) },
+          bottomColor: { value: new THREE.Color(0x7c8591) }
+        },
+        vertexShader: `
+          varying vec3 vWorldPos;
+          void main() {
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 topColor;
+          uniform vec3 horizonColor;
+          uniform vec3 bottomColor;
+          varying vec3 vWorldPos;
+          void main() {
+            float h = normalize(vWorldPos).y;
+            vec3 col = h >= 0.0
+              ? mix(horizonColor, topColor, pow(h, 0.72))
+              : mix(horizonColor, bottomColor, pow(-h, 0.65));
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `
+      });
+      envScene.add(new THREE.Mesh(domeGeo, domeMat));
+
+      // Diffused studio light banks for soft, natural brushed-metal panel gradients
+      const softboxTop = new THREE.Mesh(
+        new THREE.PlaneGeometry(16, 7),
+        new THREE.MeshBasicMaterial({ color: 0xf7fafe })
+      );
+      softboxTop.position.set(0, 11.5, 1.5);
+      softboxTop.rotation.x = Math.PI / 2;
+      envScene.add(softboxTop);
+
+      const softboxSideR = new THREE.Mesh(
+        new THREE.PlaneGeometry(14, 3.6),
+        new THREE.MeshBasicMaterial({ color: 0xeaf1f8 })
+      );
+      softboxSideR.position.set(11.5, 4.2, 3.5);
+      softboxSideR.lookAt(0, 1, 0);
+      envScene.add(softboxSideR);
+
+      const softboxSideL = new THREE.Mesh(
+        new THREE.PlaneGeometry(14, 3.2),
+        new THREE.MeshBasicMaterial({ color: 0xd9e3ef })
+      );
+      softboxSideL.position.set(-11.5, 3.6, -3.5);
+      softboxSideL.lookAt(0, 1, 0);
+      envScene.add(softboxSideL);
+
+      const softboxFront = new THREE.Mesh(
+        new THREE.PlaneGeometry(10, 2.4),
+        new THREE.MeshBasicMaterial({ color: 0xe4ecf5 })
+      );
+      softboxFront.position.set(0, 3.4, 12);
+      softboxFront.lookAt(0, 1, 0);
+      envScene.add(softboxFront);
+
+      const envRT = pmrem.fromScene(envScene, 0.055);
+      scene.environment = envRT.texture;
+      pmrem.dispose();
+    }
+    createStudioEnvironment();
+
+    function createBrushedSteelMaps() {
+      const size = 512;
+      const roughCanvas = document.createElement('canvas');
+      roughCanvas.width = size;
+      roughCanvas.height = size;
+      const rCtx = roughCanvas.getContext('2d');
+      rCtx.fillStyle = '#cfcfcf';
+      rCtx.fillRect(0, 0, size, size);
+
+      const bumpCanvas = document.createElement('canvas');
+      bumpCanvas.width = size;
+      bumpCanvas.height = size;
+      const bCtx = bumpCanvas.getContext('2d');
+      bCtx.fillStyle = '#808080';
+      bCtx.fillRect(0, 0, size, size);
+
+      // Fine horizontal brushed grain lines
+      for (let y = 0; y < size; y++) {
+        const rv = 188 + Math.floor(Math.random() * 54);
+        rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+        rCtx.fillRect(0, y, size, 1);
+
+        const bv = 114 + Math.floor(Math.random() * 28);
+        bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
+        bCtx.fillRect(0, y, size, 1);
+      }
+
+      // Subtle elongated micro-brush streaks for authentic stainless variation
+      for (let i = 0; i < 2400; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const w = 28 + Math.random() * 160;
+        const rv = 170 + Math.floor(Math.random() * 72);
+        rCtx.fillStyle = `rgba(${rv},${rv},${rv},0.32)`;
+        rCtx.fillRect(x, y, w, 1);
+
+        const bv = 104 + Math.floor(Math.random() * 48);
+        bCtx.fillStyle = `rgba(${bv},${bv},${bv},0.28)`;
+        bCtx.fillRect(x, y, w, 1);
+      }
+
+      const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+      roughnessMap.wrapS = THREE.RepeatWrapping;
+      roughnessMap.wrapT = THREE.RepeatWrapping;
+      roughnessMap.repeat.set(3.5, 3.5);
+
+      const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+      bumpMap.wrapS = THREE.RepeatWrapping;
+      bumpMap.wrapT = THREE.RepeatWrapping;
+      bumpMap.repeat.set(3.5, 3.5);
+
+      return { roughnessMap, bumpMap };
+    }
+
+    // =========================================================================
+    // 4. STUDIO LIGHTING & FLOOR WITH SOFT SHADOWS
+    // =========================================================================
+    const hemiLight = new THREE.HemisphereLight(0xf2f7ff, 0x8c96a3, 0.78);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xfcfdff, 1.65);
+    keyLight.position.set(6.8, 11.0, 7.0);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.near = 2;
+    keyLight.shadow.camera.far = 26;
+    const d = 4.6;
+    keyLight.shadow.camera.left = -d;
+    keyLight.shadow.camera.right = d;
+    keyLight.shadow.camera.top = d;
+    keyLight.shadow.camera.bottom = -d;
+    keyLight.shadow.bias = -0.0004;
+    keyLight.shadow.normalBias = 0.015;
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0xcfdceb, 0.58);
+    fillLight.position.set(-8.0, 4.5, -5.5);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xeaf2fc, 0.55);
+    rimLight.position.set(-4.0, 5.0, 8.5);
+    scene.add(rimLight);
+
+    // Studio floor
+    const floorGeo = new THREE.CircleGeometry(28, 72);
+    const floorMat = new THREE.MeshStandardMaterial({
+      color: 0xe3e7ec,
+      roughness: 0.92,
+      metalness: 0.02
+    });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // Subtle studio turntable ring
+    const ringGeo = new THREE.RingGeometry(3.48, 3.51, 96);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xb9c1cc,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.45
+    });
+    const turntableRing = new THREE.Mesh(ringGeo, ringMat);
+    turntableRing.rotation.x = -Math.PI / 2;
+    turntableRing.position.y = 0.002;
+    scene.add(turntableRing);
+
+    // Soft ambient-occlusion shadow decal beneath chassis & tires
+    function createSoftShadowTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, 512, 512);
+
+      // Main under-chassis soft shadow
+      ctx.save();
+      ctx.filter = 'blur(26px)';
+      ctx.fillStyle = 'rgba(18, 22, 28, 0.46)';
+      ctx.beginPath();
+      ctx.roundRect(142, 64, 228, 384, 34);
+      ctx.fill();
+      ctx.restore();
+
+      // Four darker tire contact patches
+      const wheelCoords = [
+        [156, 134], [356, 134], // Front wheels
+        [156, 366], [356, 366]  // Rear wheels
+      ];
+      ctx.save();
+      ctx.filter = 'blur(11px)';
+      ctx.fillStyle = 'rgba(10, 12, 16, 0.72)';
+      for (const [wx, wy] of wheelCoords) {
+        ctx.beginPath();
+        ctx.ellipse(wx, wy, 26, 42, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      return new THREE.CanvasTexture(c);
+    }
+
+    const contactShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.55, 6.7),
+      new THREE.MeshBasicMaterial({
+        map: createSoftShadowTexture(),
+        transparent: true,
+        depthWrite: false
+      })
+    );
+    contactShadow.rotation.x = -Math.PI / 2;
+    contactShadow.position.y = 0.003;
+    scene.add(contactShadow);
+
+    // =========================================================================
+    // 5. PRECISION FACETED GEOMETRY HELPERS (WATERTIGHT PLANAR PANELS)
+    // =========================================================================
+    function createFacetedMesh(material, buildFn, castShadow = true, receiveShadow = true) {
+      const positions = [];
+      const uvs = [];
+
+      function addTri(a, b, c) {
+        positions.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+        uvs.push(a[2] * 0.25, a[1] * 0.25, b[2] * 0.25, b[1] * 0.25, c[2] * 0.25, c[1] * 0.25);
+      }
+
+      // Counter-clockwise quad (a -> b -> c -> d) viewed from outside
+      function addQuad(a, b, c, d) {
+        addTri(a, b, c);
+        addTri(a, c, d);
+      }
+
+      buildFn({ addTri, addQuad });
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.computeVertexNormals();
+
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = receiveShadow;
+      return mesh;
+    }
+
+    // Helper to mirror X coordinate cleanly while preserving outward CCW winding
+    function mirrorPt(p) {
+      return [-p[0], p[1], p[2]];
+    }
+
+    function addSymQuad(api, a, b, c, d) {
+      api.addQuad(a, b, c, d);
+      // Reversed order (d, c, b, a) keeps CCW winding when X is mirrored
+      api.addQuad(mirrorPt(d), mirrorPt(c), mirrorPt(b), mirrorPt(a));
+    }
+
+    function addSymTri(api, a, b, c) {
+      api.addTri(a, b, c);
+      api.addTri(mirrorPt(a), mirrorPt(c), mirrorPt(b));
+    }
+
+    // =========================================================================
+    // 6. MATERIALS PALETTE (MATCHING SPEC & STUDIO FINISH)
+    // =========================================================================
+    const { roughnessMap: brushedRoughness, bumpMap: brushedBump } = createBrushedSteelMaps();
+
+    const matStainless = new THREE.MeshPhysicalMaterial({
+      color: 0xbec6cf,
+      metalness: 0.88,
+      roughness: 0.36,
+      roughnessMap: brushedRoughness,
+      bumpMap: brushedBump,
+      bumpScale: 0.0022,
+      clearcoat: 0.06,
+      clearcoatRoughness: 0.45,
+      envMapIntensity: 1.05,
+      side: THREE.DoubleSide
+    });
+
+    const matStainlessUpper = new THREE.MeshPhysicalMaterial({
+      color: 0xc8d0d9,
+      metalness: 0.90,
+      roughness: 0.32,
+      roughnessMap: brushedRoughness,
+      bumpMap: brushedBump,
+      bumpScale: 0.0018,
+      clearcoat: 0.08,
+      clearcoatRoughness: 0.40,
+      envMapIntensity: 1.12,
+      side: THREE.DoubleSide
+    });
+
+    const matTrimCharcoal = new THREE.MeshStandardMaterial({
+      color: 0x2b2d2f,
+      metalness: 0.14,
+      roughness: 0.72,
+      side: THREE.DoubleSide
+    });
+
+    const matDarkPlastic = new THREE.MeshStandardMaterial({
+      color: 0x1c1e21,
+      metalness: 0.12,
+      roughness: 0.78,
+      side: THREE.DoubleSide
+    });
+
+    const matWheelWell = new THREE.MeshStandardMaterial({
+      color: 0x141618,
+      metalness: 0.06,
+      roughness: 0.88,
+      side: THREE.DoubleSide
+    });
+
+    const matGlass = new THREE.MeshPhysicalMaterial({
+      color: 0x1e242b,
+      metalness: 0.08,
+      roughness: 0.08,
+      transmission: 0.35,
+      transparent: true,
+      opacity: 0.34,
+      envMapIntensity: 0.9,
+      depthWrite: false
+    });
+
+    const matTonneau = new THREE.MeshStandardMaterial({
+      color: 0x34393e,
+      metalness: 0.28,
+      roughness: 0.56,
+      side: THREE.DoubleSide
+    });
+
+    const matWeatherstrip = new THREE.MeshStandardMaterial({
+      color: 0x16181b,
+      metalness: 0.08,
+      roughness: 0.85,
+      side: THREE.DoubleSide
+    });
+
+    const matGlossPillar = new THREE.MeshStandardMaterial({
+      color: 0x121417,
+      metalness: 0.22,
+      roughness: 0.22,
+      side: THREE.DoubleSide
+    });
+
+    const matSeamLine = new THREE.MeshBasicMaterial({
+      color: 0x232528
+    });
+
+    const matFrontDRL = new THREE.MeshStandardMaterial({
+      color: 0xf4f7fa,
+      emissive: 0xf4f8ff,
+      emissiveIntensity: 1.85,
+      roughness: 0.15
+    });
+
+    const matAmberMarker = new THREE.MeshStandardMaterial({
+      color: 0xd98c2b,
+      emissive: 0xe69528,
+      emissiveIntensity: 1.45,
+      roughness: 0.25
+    });
+
+    const matRearTaillight = new THREE.MeshStandardMaterial({
+      color: 0xd92b2b,
+      emissive: 0xef2626,
+      emissiveIntensity: 1.9,
+      roughness: 0.2
+    });
+
+    const matMirrorGlass = new THREE.MeshStandardMaterial({
+      color: 0xdce4ee,
+      metalness: 0.96,
+      roughness: 0.06,
+      envMapIntensity: 1.5
+    });
+
+    // =========================================================================
+    // 7. BUILD CYBERTRUCK VEHICLE GROUP
+    // =========================================================================
+    const truck = new THREE.Group();
+    scene.add(truck);
+
+    // Key body coordinates (right side +X, mirrored to left side -X)
+    // Front wheel arch opening: z = +2.49 (bot-front), +2.26 (top-front), +1.66 (top-rear), +1.43 (bot-rear)
+    // Rear wheel arch opening:  z = -1.15 (bot-front), -1.38 (top-front), -1.98 (top-rear), -2.21 (bot-rear)
+    const X_OUT = 1.015;      // Max body half-width (2.03 m total)
+    const X_BELT = 0.988;     // Beltline shoulder half-width
+    const X_ROOF = 0.755;     // Tapered roof rail half-width
+    const Y_SILL = 0.465;     // Bottom edge of stainless body above black rocker sill
+    const Y_ARCH_TOP = 0.945; // Top edge of trapezoidal wheel opening
+
+    // -------------------------------------------------------------------------
+    // A. STAINLESS-STEEL EXOSKELETON BODY PANELS
+    // -------------------------------------------------------------------------
+    const bodyPanels = createFacetedMesh(matStainless, (api) => {
+      // 1. Front vertical-raked V-prow stainless fascia (matching blueprint front & top views)
+      const fBotCenter = [0, 0.655, 2.84];
+      const fBotCorner = [0.955, 0.655, 2.71];
+      const fTopCenter = [0, 0.972, 2.815];
+      const fTopCorner = [0.955, 0.968, 2.685];
+
+      api.addQuad(mirrorPt(fBotCorner), fBotCenter, fTopCenter, mirrorPt(fTopCorner));
+      api.addQuad(fBotCenter, fBotCorner, fTopCorner, fTopCenter);
+
+      // Front cheek chamfer panels wrapping into front fenders
+      const cheekBotRear = [X_OUT, 0.655, 2.48];
+      const cheekTopRear = [X_OUT, 0.962, 2.48];
+      addSymQuad(api, fBotCorner, cheekBotRear, cheekTopRear, fTopCorner);
+
+      // 2. Side Lower Body Panels (precision-cut around blueprint-aligned trapezoidal wheel arches)
+      // Front corner triangular/trapezoidal panel ahead of front wheel arch (arch front bot=2.44, top=2.21)
+      addSymQuad(
+        api,
+        [X_OUT, 0.655, 2.48],
+        [X_OUT, 0.465, 2.44],
+        [X_OUT, Y_ARCH_TOP, 2.21],
+        [X_OUT, 0.962, 2.48]
+      );
+
+      // Main center door & rocker stainless panels split cleanly along vertical door shutlines (coplanar X_OUT)
+      addSymQuad(
+        api,
+        [X_OUT, Y_SILL, 1.38],
+        [X_OUT, Y_SILL, 1.33],
+        [X_OUT, Y_ARCH_TOP, 1.33],
+        [X_OUT, Y_ARCH_TOP, 1.61]
+      );
+      addSymQuad(
+        api,
+        [X_OUT, Y_SILL, 1.33],
+        [X_OUT, Y_SILL, 0.24],
+        [X_OUT, Y_ARCH_TOP, 0.24],
+        [X_OUT, Y_ARCH_TOP, 1.33]
+      );
+      addSymQuad(
+        api,
+        [X_OUT, Y_SILL, 0.24],
+        [X_OUT, Y_SILL, -0.90],
+        [X_OUT, Y_ARCH_TOP, -0.90],
+        [X_OUT, Y_ARCH_TOP, 0.24]
+      );
+      addSymQuad(
+        api,
+        [X_OUT, Y_SILL, -0.90],
+        [X_OUT, Y_SILL, -1.23],
+        [X_OUT, Y_ARCH_TOP, -1.46],
+        [X_OUT, Y_ARCH_TOP, -0.90]
+      );
+
+      // Rear quarter lower panel behind rear wheel arch to rear tailgate corner
+      const rearCornerX = 0.985;
+      addSymQuad(
+        api,
+        [X_OUT, Y_SILL, -2.29],
+        [rearCornerX, 0.66, -2.72],
+        [rearCornerX, 0.945, -2.73],
+        [X_OUT, Y_ARCH_TOP, -2.06]
+      );
+
+      // 3. Upper Beltline Shoulder & Sail Pillars (continuous blueprint wedge)
+      // Front fender upper shoulder (z = 2.48 to cowl z = 1.82, y = 1.27)
+      addSymQuad(
+        api,
+        [X_OUT, 0.962, 2.48],
+        [X_OUT, Y_ARCH_TOP, 1.82],
+        [X_BELT, 1.27, 1.82],
+        [0.955, 0.992, 2.68]
+      );
+
+      // Door beltline panel (cowl z = 1.82 to C-pillar z = -0.82)
+      addSymQuad(
+        api,
+        [X_OUT, Y_ARCH_TOP, 1.82],
+        [X_OUT, Y_ARCH_TOP, -0.82],
+        [X_BELT, 1.33, -0.82],
+        [X_BELT, 1.27, 1.82]
+      );
+
+      // Rear sail pillar (full triangular wedge from C-pillar z = -0.82 to tailgate z = -2.76)
+      addSymQuad(
+        api,
+        [X_OUT, Y_ARCH_TOP, -0.82],
+        [rearCornerX, 0.945, -2.73],
+        [0.965, 1.39, -2.76],
+        [X_BELT, 1.33, -0.82]
+      );
+
+      // Upper sail pillar behind C-pillar (starts at z = -0.82 so rear side window is unobstructed)
+      addSymQuad(
+        api,
+        [X_BELT, 1.33, -0.82],
+        [0.965, 1.39, -2.76],
+        [X_ROOF, 1.39, -2.76],
+        [X_ROOF, 1.69, -0.82]
+      );
+
+      // Upper stainless roof rail above rear side window (apex z = 0.28, y = 1.88 back to C-pillar z = -0.82, y = 1.69)
+      addSymQuad(
+        api,
+        [X_ROOF + 0.015, 1.82, 0.28],
+        [X_ROOF + 0.015, 1.635, -0.82],
+        [X_ROOF, 1.69, -0.82],
+        [X_ROOF, 1.88, 0.28]
+      );
+
+      // A-pillar stainless outer rail framing windshield & front side glass
+      addSymQuad(
+        api,
+        [X_BELT, 1.27, 1.82],
+        [X_BELT, 1.276, 1.70],
+        [X_ROOF + 0.015, 1.82, 0.28],
+        [X_ROOF, 1.88, 0.28]
+      );
+
+      // 4. Vertical Rear Tailgate (stainless panel below full-width red taillight bar)
+      const tgTopCorner = [0.965, 1.335, -2.755];
+      const tgBotCorner = [0.985, 0.66, -2.72];
+      api.addQuad(tgBotCorner, mirrorPt(tgBotCorner), mirrorPt(tgTopCorner), tgTopCorner);
+
+      // Side-to-tailgate crisp vertical edge return
+      addSymQuad(
+        api,
+        [rearCornerX, 0.66, -2.72],
+        tgBotCorner,
+        tgTopCorner,
+        [0.965, 1.39, -2.76]
+      );
+    });
+    truck.add(bodyPanels);
+
+    // 5. Low Pointed Hood (brighter upper brushed stainless plane)
+    const hoodMesh = createFacetedMesh(matStainlessUpper, (api) => {
+      const hFrontCenter = [0, 0.996, 2.81];
+      const hFrontCorner = [0.955, 0.992, 2.68];
+      const hCowlCenter = [0, 1.276, 1.83];
+      const hCowlCorner = [X_BELT, 1.27, 1.82];
+
+      api.addQuad(hFrontCorner, hCowlCorner, hCowlCenter, hFrontCenter);
+      api.addQuad(hFrontCenter, hCowlCenter, mirrorPt(hCowlCorner), mirrorPt(hFrontCorner));
+    });
+    truck.add(hoodMesh);
+
+    // -------------------------------------------------------------------------
+    // B. PRECISION DOOR & PANEL SEAM LINES
+    // -------------------------------------------------------------------------
+    function addSeamStrip(p1, p2, width = 0.007, normalOffset = [0, 0, 0]) {
+      const a = new THREE.Vector3(...p1).add(new THREE.Vector3(...normalOffset));
+      const b = new THREE.Vector3(...p2).add(new THREE.Vector3(...normalOffset));
+      const dir = new THREE.Vector3().subVectors(b, a);
+      const len = dir.length();
+      const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
+      const geo = new THREE.BoxGeometry(width, len, width);
+      const mesh = new THREE.Mesh(geo, matSeamLine);
+      mesh.position.copy(mid);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      truck.add(mesh);
+    }
+
+    for (const sign of [1, -1]) {
+      const ox = sign * 0.003;
+      // Front door vertical shutline (behind front wheel arch)
+      addSeamStrip([sign * X_OUT, Y_SILL + 0.01, 1.33], [sign * X_OUT, Y_ARCH_TOP, 1.33], 0.006, [ox, 0, 0]);
+      addSeamStrip([sign * X_OUT, Y_ARCH_TOP, 1.33], [sign * X_BELT, 1.281, 1.33], 0.006, [ox, 0, 0]);
+
+      // Center B-pillar door split shutline
+      addSeamStrip([sign * X_OUT, Y_SILL + 0.01, 0.24], [sign * X_OUT, Y_ARCH_TOP, 0.24], 0.007, [ox, 0, 0]);
+      addSeamStrip([sign * X_OUT, Y_ARCH_TOP, 0.24], [sign * X_BELT, 1.306, 0.24], 0.007, [ox, 0, 0]);
+
+      // Rear door vertical shutline (ahead of rear wheel arch)
+      addSeamStrip([sign * X_OUT, Y_SILL + 0.01, -0.90], [sign * X_OUT, Y_ARCH_TOP, -0.90], 0.006, [ox, 0, 0]);
+      addSeamStrip([sign * X_OUT, Y_ARCH_TOP, -0.90], [sign * X_BELT, 1.328, -0.90], 0.006, [ox, 0, 0]);
+
+      // Rear tailgate vertical shutlines
+      addSeamStrip([sign * 0.955, 0.66, -2.73], [sign * 0.955, 1.335, -2.758], 0.006, [0, 0, -0.003]);
+    }
+    // Tailgate bottom shutline
+    addSeamStrip([-0.965, 0.665, -2.725], [0.965, 0.665, -2.725], 0.006, [0, 0, -0.003]);
+
+    // -------------------------------------------------------------------------
+    // C. SLOPED FRONT WINDSHIELD, SIDE WINDOWS, PANORAMIC ROOF & TONNEAU COVER
+    // -------------------------------------------------------------------------
+    // Helper mapping (z, tY in [0..1]) onto the side window opening plane
+    // Opening spans z = 1.70 (front tip) to z = -0.82 (C-pillar), apex at z = 0.28
+    function sideWindowPt(z, tY, xOffset = 0) {
+      const u = THREE.MathUtils.clamp((1.70 - z) / (1.70 - (-0.82)), 0, 1);
+      const yBot = THREE.MathUtils.lerp(1.276, 1.33, u);
+      const yTop = z >= 0.28
+        ? THREE.MathUtils.lerp(1.276, 1.82, (1.70 - z) / (1.70 - 0.28))
+        : THREE.MathUtils.lerp(1.82, 1.635, (0.28 - z) / (0.28 - (-0.82)));
+      const y = THREE.MathUtils.lerp(yBot, yTop, tY);
+      const x = THREE.MathUtils.lerp(X_BELT, X_ROOF + 0.015, tY) + xOffset;
+      return [x, y, z];
+    }
+
+    const glassPanels = createFacetedMesh(matGlass, (api) => {
+      // 1. Sloped Front Windshield
+      const wsBot = [0.955, 1.274, 1.80];
+      const wsTop = [0.735, 1.875, 0.31];
+      api.addQuad(mirrorPt(wsBot), wsBot, wsTop, mirrorPt(wsTop));
+
+      // 2. Panoramic Glass Roof (apex z=0.28 back to rear cab header z=-0.82)
+      const rfFront = [0.735, 1.875, 0.27];
+      const rfRear = [0.735, 1.688, -0.82];
+      api.addQuad(rfFront, rfRear, mirrorPt(rfRear), mirrorPt(rfFront));
+
+      // 3. Three-Section Flush Side Windows (tucked 1-2 cm into door-top, A/B/C-pillar & roof channels)
+      // Front quarter glass (z = 1.71 to A-pillar divider z = 1.13)
+      addSymQuad(
+        api,
+        sideWindowPt(1.71, -0.02, -0.005),
+        sideWindowPt(1.13, -0.02, -0.005),
+        sideWindowPt(1.13, 1.02, -0.005),
+        sideWindowPt(1.71, 1.02, -0.005)
+      );
+
+      // Front door window (z = 1.15 to B-pillar z = 0.25)
+      addSymQuad(
+        api,
+        sideWindowPt(1.15, -0.02, -0.005),
+        sideWindowPt(0.25, -0.02, -0.005),
+        sideWindowPt(0.25, 1.02, -0.005),
+        sideWindowPt(1.15, 1.02, -0.005)
+      );
+
+      // Rear door window (B-pillar z = 0.20 to C-pillar z = -0.81)
+      addSymQuad(
+        api,
+        sideWindowPt(0.20, -0.02, -0.005),
+        sideWindowPt(-0.81, -0.02, -0.005),
+        sideWindowPt(-0.81, 1.02, -0.005),
+        sideWindowPt(0.20, 1.02, -0.005)
+      );
+    }, false, true);
+    truck.add(glassPanels);
+
+    // Slim Matte-Black (#16181B) Beltline Weatherstrip & Sealed Window Channels
+    const weatherstripMesh = createFacetedMesh(matWeatherstrip, (api) => {
+      // Bottom weatherstrip outer & top-lip channel along door beltline (z = 1.71 to -0.82)
+      addSymQuad(
+        api,
+        sideWindowPt(1.71, -0.005, 0.004),
+        sideWindowPt(-0.82, -0.005, 0.004),
+        sideWindowPt(-0.82, 0.068, 0.004),
+        sideWindowPt(1.71, 0.068, 0.004)
+      );
+      addSymQuad(
+        api,
+        sideWindowPt(1.71, 0.068, -0.014),
+        sideWindowPt(-0.82, 0.068, -0.014),
+        sideWindowPt(-0.82, 0.068, 0.004),
+        sideWindowPt(1.71, 0.068, 0.004)
+      );
+
+      // Upper window header frame (front slope z = 1.71 to 0.28 & rear slope z = 0.28 to -0.82)
+      addSymQuad(
+        api,
+        sideWindowPt(1.71, 0.90, 0.002),
+        sideWindowPt(0.28, 0.92, 0.002),
+        sideWindowPt(0.28, 1.01, 0.002),
+        sideWindowPt(1.71, 1.01, 0.002)
+      );
+      addSymQuad(
+        api,
+        sideWindowPt(0.28, 0.92, 0.002),
+        sideWindowPt(-0.82, 0.92, 0.002),
+        sideWindowPt(-0.82, 1.01, 0.002),
+        sideWindowPt(0.28, 1.01, 0.002)
+      );
+
+      // Front quarter-glass divider post & C-pillar rear frame (anchored into beltline & roof rail)
+      addSymQuad(
+        api,
+        sideWindowPt(1.18, -0.01, 0.003),
+        sideWindowPt(1.11, -0.01, 0.003),
+        sideWindowPt(1.11, 1.01, 0.003),
+        sideWindowPt(1.18, 1.01, 0.003)
+      );
+      addSymQuad(
+        api,
+        sideWindowPt(-0.75, -0.01, 0.003),
+        sideWindowPt(-0.82, -0.01, 0.003),
+        sideWindowPt(-0.82, 1.01, 0.003),
+        sideWindowPt(-0.75, 1.01, 0.003)
+      );
+
+      // Windshield dark top header trim
+      api.addQuad(
+        [-0.745, 1.878, 0.30],
+        [0.745, 1.878, 0.30],
+        [0.755, 1.878, 0.26],
+        [-0.755, 1.878, 0.26]
+      );
+    }, true, true);
+    truck.add(weatherstripMesh);
+
+    // Gloss-Black B-Pillar Divider (anchored tightly from door beltline up into roof rail)
+    const bPillarMesh = createFacetedMesh(matGlossPillar, (api) => {
+      // Outer gloss face
+      addSymQuad(
+        api,
+        sideWindowPt(0.29, -0.01, 0.005),
+        sideWindowPt(0.16, -0.01, 0.005),
+        sideWindowPt(0.16, 1.01, 0.005),
+        sideWindowPt(0.29, 1.01, 0.005)
+      );
+      // Front & rear depth returns into glass channel (zero floating gap)
+      addSymQuad(
+        api,
+        sideWindowPt(0.29, -0.01, -0.014),
+        sideWindowPt(0.29, -0.01, 0.005),
+        sideWindowPt(0.29, 1.01, 0.005),
+        sideWindowPt(0.29, 1.01, -0.014)
+      );
+      addSymQuad(
+        api,
+        sideWindowPt(0.16, -0.01, 0.005),
+        sideWindowPt(0.16, -0.01, -0.014),
+        sideWindowPt(0.16, 1.01, -0.014),
+        sideWindowPt(0.16, 1.01, 0.005)
+      );
+    }, true, true);
+    truck.add(bPillarMesh);
+
+    // Slatted Retractable Tonneau Cover (recessed ~2 cm inside sail pillars for razor-straight roofline)
+    const tonneauGroup = new THREE.Group();
+    const tonneauBase = createFacetedMesh(matTonneau, (api) => {
+      const tnFront = [0.742, 1.662, -0.82];
+      const tnRear = [0.742, 1.365, -2.74];
+      api.addQuad(tnFront, tnRear, mirrorPt(tnRear), mirrorPt(tnFront));
+    });
+    tonneauGroup.add(tonneauBase);
+
+    // 18 Crisp Horizontal Tonneau Slats (flush-recessed below sail-pillar edge)
+    const slatCount = 18;
+    const slatGeo = new THREE.BoxGeometry(1.46, 0.008, 0.072);
+    const slatMat = new THREE.MeshStandardMaterial({
+      color: 0x2b3035,
+      metalness: 0.25,
+      roughness: 0.62
+    });
+    const tonneauAngle = Math.atan2(1.662 - 1.365, 2.74 - 0.82);
+    for (let i = 0; i < slatCount; i++) {
+      const t = (i + 0.5) / slatCount;
+      const sz = THREE.MathUtils.lerp(-0.84, -2.72, t);
+      const sy = THREE.MathUtils.lerp(1.662, 1.365, t) + 0.004;
+      const slat = new THREE.Mesh(slatGeo, slatMat);
+      slat.position.set(0, sy, sz);
+      slat.rotation.x = tonneauAngle;
+      slat.castShadow = true;
+      slat.receiveShadow = true;
+      tonneauGroup.add(slat);
+    }
+    truck.add(tonneauGroup);
+
+    // -------------------------------------------------------------------------
+    // D. PRODUCTION CYBERTRUCK CABIN INTERIOR (TACTICAL GREY / DARK CHARCOAL)
+    // -------------------------------------------------------------------------
+    const interiorGroup = new THREE.Group();
+    const matSeatCharcoal = new THREE.MeshStandardMaterial({ color: 0x6e747d, roughness: 0.72, metalness: 0.04 });
+    const matSeatInsert = new THREE.MeshStandardMaterial({ color: 0x858b94, roughness: 0.74, metalness: 0.04 });
+    const matSeatBolster = new THREE.MeshStandardMaterial({ color: 0x5c626b, roughness: 0.76, metalness: 0.04 });
+    const matDashBlack = new THREE.MeshStandardMaterial({ color: 0x181a1d, roughness: 0.85, metalness: 0.08, side: THREE.DoubleSide });
+    const matDashCharcoal = matDashBlack;
+    const matInteriorLiner = new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.86, metalness: 0.05, side: THREE.DoubleSide });
+    const matCabinFloor = new THREE.MeshStandardMaterial({ color: 0x141618, roughness: 0.94, side: THREE.DoubleSide });
+    const matAmbientLED = new THREE.MeshBasicMaterial({ color: 0x9ad8ff });
+
+    // Subtle interior fill light centered under the roof apex
+    const cabinLight = new THREE.PointLight(0xffffff, 0.6, 3.2);
+    cabinLight.position.set(0, 1.55, 0.25);
+    interiorGroup.add(cabinLight);
+
+    // Flat cabin floor pan & footwell (top at y = 0.53 m, strictly below seat cushions y = 0.61..0.73 m)
+    const cabinFloor = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.04, 2.54), matCabinFloor);
+    cabinFloor.position.set(0, 0.51, 0.46);
+    interiorGroup.add(cabinFloor);
+
+    const frontFirewall = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.70, 0.06), matInteriorLiner);
+    frontFirewall.position.set(0, 0.85, 1.72);
+    interiorGroup.add(frontFirewall);
+
+    const bulkheadShape = new THREE.Shape();
+    bulkheadShape.moveTo(-0.88, 0.50);
+    bulkheadShape.lineTo(0.88, 0.50);
+    bulkheadShape.lineTo(0.88, 1.28);
+    bulkheadShape.lineTo(0.64, 1.60);
+    bulkheadShape.lineTo(-0.64, 1.60);
+    bulkheadShape.lineTo(-0.88, 1.28);
+    bulkheadShape.closePath();
+
+    const bulkheadGeo = new THREE.ExtrudeGeometry(bulkheadShape, {
+      depth: 0.05,
+      bevelEnabled: false
+    });
+    const rearBulkhead = new THREE.Mesh(bulkheadGeo, matInteriorLiner);
+    rearBulkhead.position.set(0, 0, -0.80);
+    interiorGroup.add(rearBulkhead);
+
+    // Solid Full-Height Matte-Charcoal (#1C1E22) Interior Door Cards, Sill Lips & Inner A/B/C Pillars
+    const interiorCabinShell = createFacetedMesh(matInteriorLiner, (api) => {
+      const xInBot = 0.945;
+      const xInTop = 0.942;
+
+      addSymQuad(
+        api,
+        [xInBot, 0.50, -0.82],
+        [xInBot, 0.50, 1.70],
+        [xInTop, 1.285, 1.70],
+        [xInTop, 1.340, -0.82]
+      );
+
+      addSymQuad(
+        api,
+        [xInTop, 1.285, 1.70],
+        [xInTop, 1.340, -0.82],
+        [X_BELT - 0.008, 1.335, -0.82],
+        [X_BELT - 0.008, 1.280, 1.70]
+      );
+
+      // Inner A-pillar cover
+      addSymQuad(
+        api,
+        [xInTop, 1.285, 1.72],
+        [xInTop, 1.285, 1.63],
+        [X_ROOF - 0.025, 1.81, 0.28],
+        [X_ROOF - 0.025, 1.86, 0.30]
+      );
+
+      // Inner B-pillar cover
+      addSymQuad(
+        api,
+        sideWindowPt(0.29, 0.0, -0.022),
+        sideWindowPt(0.16, 0.0, -0.022),
+        sideWindowPt(0.16, 1.0, -0.022),
+        sideWindowPt(0.29, 1.0, -0.022)
+      );
+
+      // Inner C-pillar cover
+      addSymQuad(
+        api,
+        sideWindowPt(-0.74, 0.0, -0.022),
+        sideWindowPt(-0.82, 0.0, -0.022),
+        sideWindowPt(-0.82, 1.0, -0.022),
+        sideWindowPt(-0.74, 1.0, -0.022)
+      );
+    }, false, true);
+    interiorGroup.add(interiorCabinShell);
+
+    // Sculpted door armrests & subtle ambient LED door strips
+    for (const sign of [1, -1]) {
+      const doorArmrest = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.055, 2.05), matSeatCharcoal);
+      doorArmrest.position.set(sign * 0.915, 0.92, 0.42);
+      interiorGroup.add(doorArmrest);
+
+      const doorLED = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.009, 1.88), matAmbientLED);
+      doorLED.position.set(sign * 0.935, 1.06, 0.40);
+      interiorGroup.add(doorLED);
+    }
+
+    // Dark Matte Black / Charcoal Dashboard (#181A1D matching interior trim, console & door cards)
+    const dashMain = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.16, 0.50), matDashBlack);
+    dashMain.position.set(0, 1.02, 1.44);
+    interiorGroup.add(dashMain);
+
+    const dashLowerApron = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.10, 0.36), matDashBlack);
+    dashLowerApron.position.set(0, 0.92, 1.50);
+    interiorGroup.add(dashLowerApron);
+
+    const dashTopDeck = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.045, 0.54), matDashBlack);
+    dashTopDeck.position.set(0, 1.12, 1.46);
+    interiorGroup.add(dashTopDeck);
+
+    const dashTrim = new THREE.Mesh(
+      new THREE.BoxGeometry(1.70, 0.010, 0.014),
+      matDashBlack
+    );
+    dashTrim.position.set(0, 1.092, 1.186);
+    interiorGroup.add(dashTrim);
+
+    // 18.5-inch Floating Landscape Center Touchscreen (angled slightly toward driver)
+    function createScreenUITexture(isRear = false) {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 300;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#0d131a';
+      ctx.fillRect(0, 0, 512, 300);
+
+      if (isRear) {
+        ctx.fillStyle = '#18222e';
+        ctx.fillRect(24, 24, 464, 252);
+        ctx.fillStyle = '#d7e3f0';
+        ctx.font = 'bold 34px sans-serif';
+        ctx.fillText('70°F   MEDIA   CLIMATE', 44, 158);
+        return new THREE.CanvasTexture(c);
+      }
+
+      ctx.fillStyle = '#151f2b';
+      ctx.fillRect(14, 14, 160, 272);
+      ctx.fillStyle = '#7ea6c8';
+      ctx.fillRect(36, 95, 116, 48);
+      ctx.fillStyle = '#e6eef7';
+      ctx.font = 'bold 28px sans-serif';
+      ctx.fillText('P  320 mi', 28, 56);
+
+      ctx.strokeStyle = '#223244';
+      ctx.lineWidth = 2;
+      for (let x = 200; x < 500; x += 38) {
+        ctx.beginPath(); ctx.moveTo(x, 18); ctx.lineTo(x, 282); ctx.stroke();
+      }
+      for (let y = 24; y < 282; y += 38) {
+        ctx.beginPath(); ctx.moveTo(188, y); ctx.lineTo(496, y); ctx.stroke();
+      }
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(240, 250);
+      ctx.lineTo(310, 160);
+      ctx.lineTo(420, 80);
+      ctx.stroke();
+
+      return new THREE.CanvasTexture(c);
+    }
+
+    const frontScreenGroup = new THREE.Group();
+    frontScreenGroup.position.set(0, 1.15, 1.13);
+    frontScreenGroup.rotation.x = -0.20;
+    frontScreenGroup.rotation.y = -0.08; // Angled slightly toward driver (+X)
+
+    const screenBezel = new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.25, 0.020), matDarkPlastic);
+    frontScreenGroup.add(screenBezel);
+
+    const screenDisplay = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.405, 0.23),
+      new THREE.MeshBasicMaterial({ map: createScreenUITexture(false) })
+    );
+    screenDisplay.position.set(0, 0, -0.011);
+    screenDisplay.rotation.y = Math.PI;
+    frontScreenGroup.add(screenDisplay);
+    interiorGroup.add(frontScreenGroup);
+
+    // Stalkless Cybertruck Squircle Steering Wheel & Rearward Column (extending +Z into dashboard)
+    const steerGroup = new THREE.Group();
+    steerGroup.position.set(0.46, 1.13, 1.11);
+    steerGroup.rotation.x = 0.34; // Top tilts forward (+Z), driver face tilts up toward driver, column goes forward+down into dash
+
+    const steerCol = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.050, 0.28, 20), matDashBlack);
+    steerCol.rotation.x = Math.PI / 2;
+    steerCol.position.set(0, 0, 0.15);
+    steerGroup.add(steerCol);
+
+    // Rounded-square "squircle" rim using ExtrudeGeometry
+    function createRoundedRectPath(w, h, r) {
+      const s = new THREE.Shape();
+      const hw = w / 2, hh = h / 2;
+      s.moveTo(-hw + r, -hh);
+      s.lineTo(hw - r, -hh);
+      s.quadraticCurveTo(hw, -hh, hw, -hh + r);
+      s.lineTo(hw, hh - r);
+      s.quadraticCurveTo(hw, hh, hw - r, hh);
+      s.lineTo(-hw + r, hh);
+      s.quadraticCurveTo(-hw, hh, -hw, hh - r);
+      s.lineTo(-hw, -hh + r);
+      s.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
+      return s;
+    }
+
+    const squircleShape = createRoundedRectPath(0.30, 0.21, 0.048);
+    const squircleHole = createRoundedRectPath(0.24, 0.15, 0.032);
+    squircleShape.holes.push(squircleHole);
+
+    const squircleGeo = new THREE.ExtrudeGeometry(squircleShape, {
+      depth: 0.022,
+      bevelEnabled: true,
+      bevelThickness: 0.006,
+      bevelSize: 0.005,
+      bevelSegments: 2
+    });
+    squircleGeo.translate(0, 0, -0.011);
+    const squircleRim = new THREE.Mesh(squircleGeo, matDashBlack);
+    steerGroup.add(squircleRim);
+
+    const airbagPad = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.10, 0.042), matInteriorLiner);
+    airbagPad.position.z = -0.004;
+    steerGroup.add(airbagPad);
+
+    const spokeControls = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.032, 0.026), matDashBlack);
+    spokeControls.position.set(0, -0.005, 0);
+    steerGroup.add(spokeControls);
+
+    interiorGroup.add(steerGroup);
+
+    // Angular Center Console (stops short of dash for open flat footwell) + 9.4" Rear Touchscreen
+    const consoleBase = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.90), matDashCharcoal);
+    consoleBase.position.set(0, 0.69, 0.66);
+    interiorGroup.add(consoleBase);
+
+    const chargerPad = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.028, 0.23), matInteriorLiner);
+    chargerPad.position.set(0, 0.89, 0.99);
+    chargerPad.rotation.x = 0.30;
+    interiorGroup.add(chargerPad);
+
+    const consoleArmrest = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.075, 0.42), matDashBlack);
+    consoleArmrest.position.set(0, 0.90, 0.42);
+    interiorGroup.add(consoleArmrest);
+
+    for (const cx of [-0.068, 0.068]) {
+      const cupHolder = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.042, 0.038, 0.04, 8),
+        matCabinFloor
+      );
+      cupHolder.position.set(cx, 0.865, 0.74);
+      interiorGroup.add(cupHolder);
+    }
+
+    // 9.4-inch Rear Passenger Touchscreen on back face of console
+    const rearScreenBezel = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.016), matDarkPlastic);
+    rearScreenBezel.position.set(0, 0.78, 0.205);
+    rearScreenBezel.rotation.x = 0.18;
+    interiorGroup.add(rearScreenBezel);
+
+    const rearScreenDisplay = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.22, 0.125),
+      new THREE.MeshBasicMaterial({ map: createScreenUITexture(true) })
+    );
+    rearScreenDisplay.position.set(0, 0.78, 0.196);
+    rearScreenDisplay.rotation.x = 0.18;
+    rearScreenDisplay.rotation.y = Math.PI;
+    interiorGroup.add(rearScreenDisplay);
+
+    // Sculpted Front Bucket Seats (#2C3035 with angular side bolsters & integrated tapered headrests)
+    for (const sx of [0.46, -0.46]) {
+      const seatGroup = new THREE.Group();
+      seatGroup.position.set(sx, 0, 0);
+
+      const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.48), matSeatCharcoal);
+      cushion.position.set(0, 0.67, 0.72);
+      seatGroup.add(cushion);
+
+      for (const bx of [-0.21, 0.21]) {
+        const seatBolster = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.14, 0.46), matSeatBolster);
+        seatBolster.position.set(bx, 0.70, 0.72);
+        seatGroup.add(seatBolster);
+
+        const backBolster = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.56, 0.13), matSeatBolster);
+        backBolster.position.set(bx, 1.03, 0.48);
+        backBolster.rotation.x = -0.22;
+        seatGroup.add(backBolster);
+      }
+
+      const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.58, 0.11), matSeatCharcoal);
+      seatBack.position.set(0, 1.04, 0.47);
+      seatBack.rotation.x = -0.22;
+      seatGroup.add(seatBack);
+
+      const seatBackInsert = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.42, 0.115), matSeatInsert);
+      seatBackInsert.position.set(0, 1.04, 0.472);
+      seatBackInsert.rotation.x = -0.22;
+      seatGroup.add(seatBackInsert);
+
+      const headrest = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.20, 0.09), matSeatCharcoal);
+      headrest.position.set(0, 1.40, 0.39);
+      headrest.rotation.x = -0.14;
+      seatGroup.add(headrest);
+
+      interiorGroup.add(seatGroup);
+    }
+
+    // 3-Seat Rear Bench (#2C3035, outboard headrests, smaller center headrest & fold-down armrest)
+    const rearCushion = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.14, 0.48), matSeatCharcoal);
+    rearCushion.position.set(0, 0.67, -0.24);
+    interiorGroup.add(rearCushion);
+
+    const rearBenchBack = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.54, 0.12), matSeatCharcoal);
+    rearBenchBack.position.set(0, 1.02, -0.50);
+    rearBenchBack.rotation.x = -0.20;
+    interiorGroup.add(rearBenchBack);
+
+    const rearCenterArmrest = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.28), matSeatBolster);
+    rearCenterArmrest.position.set(0, 0.80, -0.32);
+    interiorGroup.add(rearCenterArmrest);
+
+    for (const rx of [-0.46, 0, 0.46]) {
+      const rHeadrest = new THREE.Mesh(
+        new THREE.BoxGeometry(rx === 0 ? 0.18 : 0.24, rx === 0 ? 0.12 : 0.17, 0.085),
+        matSeatCharcoal
+      );
+      rHeadrest.position.set(rx, rx === 0 ? 1.32 : 1.35, -0.56);
+      rHeadrest.rotation.x = -0.15;
+      interiorGroup.add(rHeadrest);
+    }
+
+    // Sleek, low-profile matte-black (#141618) ADAS camera pod mounted flush inside upper windshield
+    const windshieldSlopeAngle = Math.atan2(1.875 - 1.274, 1.80 - 0.31);
+    const upperPod = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.022, 0.13),
+      new THREE.MeshStandardMaterial({ color: 0x141618, roughness: 0.85 })
+    );
+    upperPod.position.set(0, 1.74, 0.55); // ~2 cm inside upper windshield, clear of roof apex (z = 0.34)
+    upperPod.rotation.x = windshieldSlopeAngle;
+    interiorGroup.add(upperPod);
+
+    truck.add(interiorGroup);
+
+    // -------------------------------------------------------------------------
+    // E. FRONT & REAR BUMPERS, UNDERBODY, ROCKER SILLS, FENDER FLARES & MIRRORS
+    // -------------------------------------------------------------------------
+    const trimGeometry = createFacetedMesh(matTrimCharcoal, (api) => {
+      // 1. Front Angular Matte-Black Bumper (aligned with V-prow & 35° approach angle)
+      const fbTopCenter = [0, 0.642, 2.845];
+      const fbTopCorner = [0.975, 0.642, 2.715];
+      const fbMidCenter = [0, 0.48, 2.845];
+      const fbMidCorner = [0.985, 0.49, 2.705];
+      const fbBotCenter = [0, 0.39, 2.74];
+      const fbBotCorner = [0.965, 0.41, 2.61];
+
+      // Upper bumper face
+      api.addQuad(mirrorPt(fbMidCorner), fbMidCenter, fbTopCenter, mirrorPt(fbTopCorner));
+      api.addQuad(fbMidCenter, fbMidCorner, fbTopCorner, fbTopCenter);
+
+      // Lower chamfered skid face
+      api.addQuad(mirrorPt(fbBotCorner), fbBotCenter, fbMidCenter, mirrorPt(fbMidCorner));
+      api.addQuad(fbBotCenter, fbBotCorner, fbMidCorner, fbMidCenter);
+
+      // Side bumper returns back to front wheel arch (z = 2.44)
+      addSymQuad(
+        api,
+        fbMidCorner,
+        [1.025, 0.465, 2.45],
+        [1.025, 0.655, 2.48],
+        fbTopCorner
+      );
+      addSymQuad(
+        api,
+        fbBotCorner,
+        [1.01, 0.345, 2.44],
+        [1.025, 0.465, 2.45],
+        fbMidCorner
+      );
+
+      // Front bumper bottom horizontal skid plate closure (seals underside to chassis pan)
+      api.addQuad(mirrorPt(fbBotCorner), fbBotCenter, [0, 0.35, 2.44], [-0.98, 0.35, 2.44]);
+      api.addQuad(fbBotCenter, fbBotCorner, [0.98, 0.35, 2.44], [0, 0.35, 2.44]);
+
+      // 2. Side Matte-Black Rocker Sills (outer face + bottom return + inner closure)
+      addSymQuad(
+        api,
+        [1.02, 0.345, 1.38],
+        [1.02, 0.345, -1.23],
+        [1.02, 0.468, -1.23],
+        [1.02, 0.468, 1.38]
+      );
+      addSymQuad(
+        api,
+        [0.95, 0.345, 1.38],
+        [0.95, 0.345, -1.23],
+        [1.02, 0.345, -1.23],
+        [1.02, 0.345, 1.38]
+      );
+
+      // 3. Rear Stepped Matte-Black Bumper (28° departure angle)
+      const rbTop = [0.995, 0.655, -2.76];
+      const rbMid = [1.005, 0.515, -2.79];
+      const rbBot = [0.94, 0.46, -2.72];
+
+      // Main rear bumper face (viewed from -Z rear: +X to -X)
+      api.addQuad(rbMid, mirrorPt(rbMid), mirrorPt(rbTop), rbTop);
+      api.addQuad(rbBot, mirrorPt(rbBot), mirrorPt(rbMid), rbMid);
+
+      // Rear bumper side wraps forward to rear wheel arch (z = -2.29)
+      addSymQuad(
+        api,
+        [1.025, 0.47, -2.29],
+        rbMid,
+        rbTop,
+        [1.025, 0.66, -2.30]
+      );
+      addSymQuad(
+        api,
+        [1.005, 0.365, -2.29],
+        rbBot,
+        rbMid,
+        [1.025, 0.47, -2.29]
+      );
+
+      // Rear bumper bottom horizontal skid plate closure (seals underside to chassis pan)
+      api.addQuad(rbBot, mirrorPt(rbBot), [-0.98, 0.35, -2.29], [0.98, 0.35, -2.29]);
+
+      // 4. Four Squared-Off Trapezoidal Fender Flares
+      function addTrapezoidalFlare(zFBot, zFTop, zRTop, zRBot) {
+        const yBot = 0.465;
+        const yInTop = 0.945;
+        const yOutTop = 1.035;
+        const zOutFBot = zFBot + 0.08;
+        const zOutFTop = zFTop + 0.05;
+        const zOutRTop = zRTop - 0.05;
+        const zOutRBot = zRBot - 0.08;
+
+        const xIn = X_OUT - 0.002;
+        const xOut = X_OUT + 0.044;
+
+        // Front angled leg
+        addSymQuad(
+          api,
+          [xOut, yBot, zOutFBot],
+          [xOut, yBot, zFBot],
+          [xOut, yInTop, zFTop],
+          [xOut, yOutTop, zOutFTop]
+        );
+        // Top horizontal bar
+        addSymQuad(
+          api,
+          [xOut, yOutTop, zOutFTop],
+          [xOut, yInTop, zFTop],
+          [xOut, yInTop, zRTop],
+          [xOut, yOutTop, zOutRTop]
+        );
+        // Rear angled leg
+        addSymQuad(
+          api,
+          [xOut, yOutTop, zOutRTop],
+          [xOut, yInTop, zRTop],
+          [xOut, yBot, zRBot],
+          [xOut, yBot, zOutRBot]
+        );
+
+        // Outer side-step return flange (gives thickness to the fender flare)
+        addSymQuad(
+          api,
+          [xIn, yBot, zOutFBot],
+          [xOut, yBot, zOutFBot],
+          [xOut, yOutTop, zOutFTop],
+          [xIn, yOutTop, zOutFTop]
+        );
+        addSymQuad(
+          api,
+          [xIn, yOutTop, zOutFTop],
+          [xOut, yOutTop, zOutFTop],
+          [xOut, yOutTop, zOutRTop],
+          [xIn, yOutTop, zOutRTop]
+        );
+        addSymQuad(
+          api,
+          [xIn, yOutTop, zOutRTop],
+          [xOut, yOutTop, zOutRTop],
+          [xOut, yBot, zOutRBot],
+          [xIn, yBot, zOutRBot]
+        );
+
+        // Inner arch thickness returns (seals flare underside to body shell X_OUT)
+        addSymQuad(
+          api,
+          [xIn, yBot, zFBot],
+          [xOut, yBot, zFBot],
+          [xOut, yInTop, zFTop],
+          [xIn, yInTop, zFTop]
+        );
+        addSymQuad(
+          api,
+          [xIn, yInTop, zFTop],
+          [xOut, yInTop, zFTop],
+          [xOut, yInTop, zRTop],
+          [xIn, yInTop, zRTop]
+        );
+        addSymQuad(
+          api,
+          [xIn, yInTop, zRTop],
+          [xOut, yInTop, zRTop],
+          [xOut, yBot, zRBot],
+          [xIn, yBot, zRBot]
+        );
+        // Bottom end-cap closures where flare legs meet rocker/bumper
+        addSymQuad(
+          api,
+          [xIn, yBot, zOutFBot],
+          [xOut, yBot, zOutFBot],
+          [xOut, yBot, zFBot],
+          [xIn, yBot, zFBot]
+        );
+        addSymQuad(
+          api,
+          [xIn, yBot, zRBot],
+          [xOut, yBot, zRBot],
+          [xOut, yBot, zOutRBot],
+          [xIn, yBot, zOutRBot]
+        );
+      }
+
+      // Front & Rear Trapezoidal Fender Flares (centered on blueprint axles +1.91 and -1.76)
+      addTrapezoidalFlare(2.44, 2.21, 1.61, 1.38);
+      addTrapezoidalFlare(-1.23, -1.46, -2.06, -2.29);
+    });
+    truck.add(trimGeometry);
+
+    // Enclosed Matte-Black (#141618) Inner Chassis Core & 4 Watertight Wheel-Well Liners
+    const underbody = createFacetedMesh(matWheelWell, (api) => {
+      // Full-length underbody floor pan
+      api.addQuad(
+        [-0.98, 0.345, 2.66],
+        [0.98, 0.345, 2.66],
+        [0.98, 0.345, -2.68],
+        [-0.98, 0.345, -2.68]
+      );
+
+      // Solid inner chassis core walls (front & rear at y=0.96; cabin zone lowered to y=0.51 so seats are never buried)
+      const xCore = 0.56;
+      const yCoreBot = 0.345;
+      const yCoreTop = 0.96;
+      const yCabDeck = 0.51;
+
+      // Front core block (ahead of cabin firewall: z = 1.72 to 2.68)
+      addSymQuad(api, [xCore, yCoreBot, 1.72], [xCore, yCoreBot, 2.68], [xCore, yCoreTop, 2.68], [xCore, yCoreTop, 1.72]);
+      api.addQuad([-xCore, yCoreTop, 2.68], [xCore, yCoreTop, 2.68], [xCore, yCoreTop, 1.72], [-xCore, yCoreTop, 1.72]);
+      api.addQuad([-xCore, yCoreBot, 2.68], [xCore, yCoreBot, 2.68], [xCore, yCoreTop, 2.68], [-xCore, yCoreTop, 2.68]);
+
+      // Cabin under-floor core (z = -0.82 to 1.72, top at y = 0.51 strictly below cabin floor & seat cushions)
+      addSymQuad(api, [xCore, yCoreBot, -0.82], [xCore, yCoreBot, 1.72], [xCore, yCabDeck, 1.72], [xCore, yCabDeck, -0.82]);
+      api.addQuad([-xCore, yCabDeck, 1.72], [xCore, yCabDeck, 1.72], [xCore, yCabDeck, -0.82], [-xCore, yCabDeck, -0.82]);
+
+      // Rear core block (behind cabin bulkhead: z = -2.68 to -0.82)
+      addSymQuad(api, [xCore, yCoreBot, -2.68], [xCore, yCoreBot, -0.82], [xCore, yCoreTop, -0.82], [xCore, yCoreTop, -2.68]);
+      api.addQuad([-xCore, yCoreTop, -0.82], [xCore, yCoreTop, -0.82], [xCore, yCoreTop, -2.68], [-xCore, yCoreTop, -2.68]);
+      api.addQuad([xCore, yCoreBot, -2.68], [-xCore, yCoreBot, -2.68], [-xCore, yCoreTop, -2.68], [xCore, yCoreTop, -2.68]);
+
+      // Side rocker inner backing walls between front & rear wheel arches (z = 1.38 to -1.23)
+      addSymQuad(api, [0.985, 0.345, 1.38], [0.985, 0.345, -1.23], [0.985, 0.945, -1.23], [0.985, 0.945, 1.38]);
+      // Front nose inner backing walls ahead of front arch (z = 2.68 to 2.44)
+      addSymQuad(api, [0.97, 0.35, 2.68], [0.985, 0.345, 2.44], [0.985, 0.945, 2.44], [0.94, 0.95, 2.68]);
+      // Rear quarter inner backing walls behind rear arch (z = -2.29 to -2.70)
+      addSymQuad(api, [0.985, 0.35, -2.29], [0.96, 0.46, -2.70], [0.96, 0.94, -2.70], [0.985, 0.945, -2.29]);
+
+      // Complete 4-wall + ceiling wheel-well tubs for Front & Rear wheels (flush to outer flare edge)
+      function addWheelWell(zFBot, zFTop, zRTop, zRBot) {
+        const xIn = 0.56;
+        const xOut = X_OUT + 0.015;
+        const yFloor = 0.345;
+        const yTop = 0.948;
+
+        // Inner firewall (faces outward toward wheel)
+        addSymQuad(
+          api,
+          [xIn, yFloor, zFBot],
+          [xIn, yFloor, zRBot],
+          [xIn, yTop, zRTop],
+          [xIn, yTop, zFTop]
+        );
+        // Front mudguard lower vertical skirt + angled wall
+        addSymQuad(
+          api,
+          [xOut, yFloor, zFBot],
+          [xIn, yFloor, zFBot],
+          [xIn, yTop, zFTop],
+          [xOut, yTop, zFTop]
+        );
+        // Top arch ceiling
+        addSymQuad(
+          api,
+          [xOut, yTop, zFTop],
+          [xIn, yTop, zFTop],
+          [xIn, yTop, zRTop],
+          [xOut, yTop, zRTop]
+        );
+        // Rear mudguard angled wall + lower vertical skirt
+        addSymQuad(
+          api,
+          [xOut, yTop, zRTop],
+          [xIn, yTop, zRTop],
+          [xIn, yFloor, zRBot],
+          [xOut, yFloor, zRBot]
+        );
+      }
+
+      addWheelWell(2.44, 2.21, 1.61, 1.38);
+      addWheelWell(-1.23, -1.46, -2.06, -2.29);
+    }, false, true);
+    truck.add(underbody);
+
+    // Front Bumper Slatted Intake Grille, Tow-Hook Pockets, Radar & Rear License Plate
+    const frontGrille = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.115, 0.04), matDarkPlastic);
+    frontGrille.position.set(0, 0.522, 2.832);
+    truck.add(frontGrille);
+
+    for (let i = -1; i <= 1; i++) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.014, 0.05), matTrimCharcoal);
+      bar.position.set(0, 0.522 + i * 0.032, 2.836);
+      truck.add(bar);
+    }
+
+    // Front ADAS radar sensor pad & left/right recovery tow-hook pockets
+    const frontRadar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.075, 0.045), matTrimCharcoal);
+    frontRadar.position.set(0, 0.522, 2.838);
+    truck.add(frontRadar);
+
+    for (const tx of [-0.52, 0.52]) {
+      const towPocket = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.07, 0.05), matDarkPlastic);
+      towPocket.position.set(tx, 0.522, 2.836);
+      truck.add(towPocket);
+    }
+
+    const plateMat = new THREE.MeshStandardMaterial({ color: 0xf0f2f5, roughness: 0.4 });
+    const rearPlatePocket = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.19, 0.03), matDarkPlastic);
+    rearPlatePocket.position.set(0, 0.565, -2.785);
+    truck.add(rearPlatePocket);
+
+    const rearPlate = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.015), plateMat);
+    rearPlate.position.set(0, 0.565, -2.796);
+    truck.add(rearPlate);
+
+    // Rear Lower Center Hitch Valance Block
+    const rearHitchCover = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.085, 0.12), matTrimCharcoal);
+    rearHitchCover.position.set(0, 0.445, -2.74);
+    truck.add(rearHitchCover);
+
+    // -------------------------------------------------------------------------
+    // F. SIGNATURE LED LIGHTING (FRONT DRL, HEADLIGHTS, REAR TAILLIGHT BAR)
+    // -------------------------------------------------------------------------
+    // 1. Front Full-Width White LED DRL Bar (matching V-prow nose)
+    const frontDRL = createFacetedMesh(matFrontDRL, (api) => {
+      const dBotC = [0, 0.972, 2.820];
+      const dTopC = [0, 0.996, 2.816];
+      const dBotR = [0.96, 0.968, 2.688];
+      const dTopR = [0.96, 0.992, 2.684];
+      const dBotWrap = [1.008, 0.962, 2.48];
+      const dTopWrap = [1.008, 0.982, 2.48];
+
+      api.addQuad(mirrorPt(dBotR), dBotC, dTopC, mirrorPt(dTopR));
+      api.addQuad(dBotC, dBotR, dTopR, dTopC);
+      addSymQuad(api, dBotR, dBotWrap, dTopWrap, dTopR);
+    }, false, false);
+    truck.add(frontDRL);
+
+    // 2. Front Lower Headlight Pods (white LED beams) & Fender Amber Side Markers
+    const frontSlot = createFacetedMesh(matDarkPlastic, (api) => {
+      const sBotC = [0, 0.642, 2.848];
+      const sTopC = [0, 0.658, 2.844];
+      const sBotR = [0.97, 0.642, 2.718];
+      const sTopR = [0.97, 0.658, 2.714];
+
+      api.addQuad(mirrorPt(sBotR), sBotC, sTopC, mirrorPt(sTopR));
+      api.addQuad(sBotC, sBotR, sTopR, sTopC);
+    }, false, false);
+    truck.add(frontSlot);
+
+    const lowBeamHeadlights = createFacetedMesh(matFrontDRL, (api) => {
+      const hBotIn = [0.60, 0.644, 2.765];
+      const hTopIn = [0.60, 0.656, 2.763];
+      const hBotOut = [0.92, 0.644, 2.723];
+      const hTopOut = [0.92, 0.656, 2.721];
+      addSymQuad(api, hBotIn, hBotOut, hTopOut, hTopIn);
+    }, false, false);
+    truck.add(lowBeamHeadlights);
+
+    const amberMarkers = createFacetedMesh(matAmberMarker, (api) => {
+      // Side amber markers on front fender flare edge
+      addSymQuad(
+        api,
+        [X_OUT + 0.012, 0.645, 2.47],
+        [X_OUT + 0.012, 0.645, 2.41],
+        [X_OUT + 0.012, 0.662, 2.41],
+        [X_OUT + 0.012, 0.662, 2.47]
+      );
+    }, false, false);
+    truck.add(amberMarkers);
+
+    // 3. Rear Full-Width Red LED Taillight Bar, Brighter Outer Brake Blocks & Backup Camera
+    const rearLightHousing = createFacetedMesh(matDarkPlastic, (api) => {
+      const hBot = [0.968, 1.335, -2.762];
+      const hTop = [0.968, 1.39, -2.766];
+      api.addQuad(hBot, mirrorPt(hBot), mirrorPt(hTop), hTop);
+    }, false, false);
+    truck.add(rearLightHousing);
+
+    const rearRedBar = createFacetedMesh(matRearTaillight, (api) => {
+      // Center continuous slim red light bar
+      const rBot = [0.78, 1.358, -2.768];
+      const rTop = [0.78, 1.374, -2.770];
+      api.addQuad(rBot, mirrorPt(rBot), mirrorPt(rTop), rTop);
+
+      // Lower outer bumper red reflectors
+      const refBotIn = [0.74, 0.635, -2.778];
+      const refTopIn = [0.74, 0.650, -2.778];
+      const refBotOut = [0.94, 0.635, -2.766];
+      const refTopOut = [0.94, 0.650, -2.766];
+      addSymQuad(api, refBotOut, refBotIn, refTopIn, refTopOut);
+
+      // Rear side red marker on bumper flank
+      addSymQuad(
+        api,
+        [1.015, 0.640, -2.66],
+        [1.015, 0.640, -2.73],
+        [1.015, 0.655, -2.73],
+        [1.015, 0.655, -2.66]
+      );
+    }, false, false);
+    truck.add(rearRedBar);
+
+    const matRearCornerBrake = new THREE.MeshStandardMaterial({
+      color: 0xff4518,
+      emissive: 0xff3b12,
+      emissiveIntensity: 2.2,
+      roughness: 0.18
+    });
+    const rearCornerBrakes = createFacetedMesh(matRearCornerBrake, (api) => {
+      addSymQuad(
+        api,
+        [0.966, 1.340, -2.768],
+        [0.785, 1.340, -2.768],
+        [0.785, 1.384, -2.770],
+        [0.966, 1.384, -2.770]
+      );
+    }, false, false);
+    truck.add(rearCornerBrakes);
+
+    const rearCameraPod = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.015, 12), matTrimCharcoal);
+    rearCameraPod.rotation.x = Math.PI / 2;
+    rearCameraPod.position.set(0, 1.352, -2.772);
+    truck.add(rearCameraPod);
+
+    // -------------------------------------------------------------------------
+    // G. FOUR REALISTIC BLACK WHEELS WITH VISIBLE RIMS (0.88 m OD)
+    // -------------------------------------------------------------------------
+    function createCybertruckWheel(isRightSide) {
+      const wheelGroup = new THREE.Group();
+
+      const R_OUT = SPEC.tireRadius;     // 0.44 m
+      const R_RIM = SPEC.rimRadius;      // 0.265 m
+      const W_HALF = SPEC.tireWidth / 2; // 0.1425 m
+
+      // 1. Sculpted All-Terrain Rubber Tire (Lathe profile along X axle)
+      const tirePts = [
+        new THREE.Vector2(R_RIM - 0.01, -W_HALF * 0.88),
+        new THREE.Vector2(R_RIM + 0.05, -W_HALF * 0.98),
+        new THREE.Vector2(R_OUT - 0.045, -W_HALF),
+        new THREE.Vector2(R_OUT - 0.012, -W_HALF * 0.84),
+        new THREE.Vector2(R_OUT, -W_HALF * 0.68),
+        new THREE.Vector2(R_OUT, W_HALF * 0.68),
+        new THREE.Vector2(R_OUT - 0.012, W_HALF * 0.84),
+        new THREE.Vector2(R_OUT - 0.045, W_HALF),
+        new THREE.Vector2(R_RIM + 0.05, W_HALF * 0.98),
+        new THREE.Vector2(R_RIM - 0.01, W_HALF * 0.88)
+      ];
+      const tireGeo = new THREE.LatheGeometry(tirePts, 48);
+      tireGeo.rotateZ(-Math.PI / 2); // Align wheel axis along X
+
+      const matTire = new THREE.MeshStandardMaterial({
+        color: 0x18191b,
+        roughness: 0.82,
+        metalness: 0.04
+      });
+      const tireMesh = new THREE.Mesh(tireGeo, matTire);
+      tireMesh.castShadow = true;
+      tireMesh.receiveShadow = true;
+      wheelGroup.add(tireMesh);
+
+      // Circumferential All-Terrain Shoulder & Crown Tread Blocks
+      const treadCount = 28;
+      const treadGeo = new THREE.BoxGeometry(SPEC.tireWidth * 0.72, 0.014, 0.042);
+      const shoulderLugGeo = new THREE.BoxGeometry(0.036, 0.022, 0.036);
+      for (let i = 0; i < treadCount; i++) {
+        const theta = (i / treadCount) * Math.PI * 2;
+        const cosT = Math.cos(theta);
+        const sinT = Math.sin(theta);
+
+        // Center crown tread block
+        const block = new THREE.Mesh(treadGeo, matTire);
+        block.position.set(0, cosT * (R_OUT + 0.003), sinT * (R_OUT + 0.003));
+        block.rotation.x = -theta;
+        wheelGroup.add(block);
+
+        // Outer & inner shoulder lugs
+        for (const sSide of [-1, 1]) {
+          const lug = new THREE.Mesh(shoulderLugGeo, matTire);
+          lug.position.set(
+            sSide * (W_HALF * 0.82),
+            cosT * (R_OUT - 0.008),
+            sinT * (R_OUT - 0.008)
+          );
+          lug.rotation.x = -theta;
+          wheelGroup.add(lug);
+        }
+      }
+
+      // 2. Visible Satin-Black Alloy Rim Flange & Recessed Inner Barrel
+      const outDir = isRightSide ? 1 : -1;
+
+      const matRimFlange = new THREE.MeshStandardMaterial({
+        color: 0x36393e,
+        metalness: 0.68,
+        roughness: 0.30
+      });
+      const matRimBarrel = new THREE.MeshStandardMaterial({
+        color: 0x1d1f22,
+        metalness: 0.55,
+        roughness: 0.42,
+        side: THREE.DoubleSide
+      });
+      const matBrakeRotor = new THREE.MeshStandardMaterial({
+        color: 0x686d75,
+        metalness: 0.85,
+        roughness: 0.34
+      });
+      const matBrakeBacking = new THREE.MeshStandardMaterial({
+        color: 0x141618,
+        metalness: 0.15,
+        roughness: 0.85,
+        side: THREE.DoubleSide
+      });
+
+      // Outer visible satin alloy rim ring
+      const rimLipGeo = new THREE.RingGeometry(R_RIM - 0.026, R_RIM + 0.006, 42);
+      rimLipGeo.rotateY(outDir * (Math.PI / 2));
+      const rimLip = new THREE.Mesh(rimLipGeo, matRimFlange);
+      rimLip.position.x = outDir * (W_HALF * 0.90);
+      wheelGroup.add(rimLip);
+
+      // Recessed inner rim barrel cylinder (double-sided so inner wall never disappears)
+      const barrelGeo = new THREE.CylinderGeometry(R_RIM - 0.015, R_RIM - 0.015, SPEC.tireWidth * 0.86, 36, 1, true);
+      barrelGeo.rotateZ(Math.PI / 2);
+      const barrelMesh = new THREE.Mesh(barrelGeo, matRimBarrel);
+      wheelGroup.add(barrelMesh);
+
+      // Solid dark wheel backing plate behind brake rotor (prevents seeing floor/background through spokes)
+      const backingPlateGeo = new THREE.CylinderGeometry(R_RIM - 0.016, R_RIM - 0.016, 0.018, 36);
+      backingPlateGeo.rotateZ(Math.PI / 2);
+      const backingPlate = new THREE.Mesh(backingPlateGeo, matBrakeBacking);
+      backingPlate.position.x = outDir * (-W_HALF * 0.18);
+      wheelGroup.add(backingPlate);
+
+      // Visible ventilated brake rotor disc & dark brake caliper behind the spokes
+      const rotorGeo = new THREE.CylinderGeometry(0.195, 0.195, 0.022, 32);
+      rotorGeo.rotateZ(Math.PI / 2);
+      const rotorMesh = new THREE.Mesh(rotorGeo, matBrakeRotor);
+      rotorMesh.position.x = outDir * (W_HALF * 0.42);
+      wheelGroup.add(rotorMesh);
+
+      const caliperGeo = new THREE.BoxGeometry(0.045, 0.105, 0.068);
+      const caliperMesh = new THREE.Mesh(
+        caliperGeo,
+        new THREE.MeshStandardMaterial({ color: 0x2d3035, metalness: 0.4, roughness: 0.45 })
+      );
+      caliperMesh.position.set(outDir * (W_HALF * 0.52), 0.125, 0.095);
+      caliperMesh.rotation.x = 0.65;
+      wheelGroup.add(caliperMesh);
+
+      // 3. Signature 7-Spoke Geometric Cybertruck Rim Spokes & Heptagonal Center Hub
+      const matSpoke = new THREE.MeshStandardMaterial({
+        color: 0x2a2d31,
+        metalness: 0.42,
+        roughness: 0.42
+      });
+
+      const spokeCount = 7;
+      for (let i = 0; i < spokeCount; i++) {
+        const angle = (i / spokeCount) * Math.PI * 2;
+        const spokeGroup = new THREE.Group();
+        spokeGroup.rotation.x = angle;
+
+        // Angular beveled spoke extending from center hub out to the rim lip
+        const spokeMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(0.024, R_RIM - 0.055, 0.062),
+          matSpoke
+        );
+        spokeMesh.position.set(outDir * (W_HALF * 0.84), (R_RIM + 0.045) * 0.5, 0);
+        spokeMesh.rotation.z = outDir * -0.06;
+        spokeGroup.add(spokeMesh);
+
+        // Rim-edge lug notch tab
+        const rimTab = new THREE.Mesh(
+          new THREE.BoxGeometry(0.028, 0.036, 0.088),
+          matRimFlange
+        );
+        rimTab.position.set(outDir * (W_HALF * 0.87), R_RIM - 0.018, 0);
+        spokeGroup.add(rimTab);
+
+        wheelGroup.add(spokeGroup);
+      }
+
+      // Heptagonal Cybertruck Center Hub Cap
+      const hubGeo = new THREE.CylinderGeometry(0.082, 0.094, 0.028, 7);
+      hubGeo.rotateZ(Math.PI / 2);
+      const hubMesh = new THREE.Mesh(hubGeo, matSpoke);
+      hubMesh.position.x = outDir * (W_HALF * 0.88);
+      wheelGroup.add(hubMesh);
+
+      return wheelGroup;
+    }
+
+    const halfTrack = SPEC.trackWidth / 2; // +/- 0.885 m
+    const wheelConfigs = [
+      { x: halfTrack,  y: SPEC.tireRadius, z: SPEC.zFrontAxle, right: true },
+      { x: -halfTrack, y: SPEC.tireRadius, z: SPEC.zFrontAxle, right: false },
+      { x: halfTrack,  y: SPEC.tireRadius, z: SPEC.zRearAxle,  right: true },
+      { x: -halfTrack, y: SPEC.tireRadius, z: SPEC.zRearAxle,  right: false }
+    ];
+
+    const wheels = [];
+    for (const cfg of wheelConfigs) {
+      const wheel = createCybertruckWheel(cfg.right);
+      wheel.position.set(cfg.x, cfg.y, cfg.z);
+      truck.add(wheel);
+      wheels.push(wheel);
+    }
+
+    // =========================================================================
+    // 8. INTERACTIVE CONTROLS & SLOW AUTO-TURN WHEN UNTOUCHED
+    // =========================================================================
+    let autoTurnEnabled = true;
+    let isInteracting = false;
+    let resumeTimer = null;
+
+    const btnAutoTurn = document.getElementById('btn-autoturn');
+    const btnReset = document.getElementById('btn-reset');
+    const viewButtons = document.querySelectorAll('.view-btn');
+
+    let camTransition = {
+      active: false,
+      targetPos: new THREE.Vector3(),
+      targetLookAt: new THREE.Vector3()
+    };
+
+    function setActiveViewButton(viewName) {
+      viewButtons.forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.view === viewName);
+      });
+    }
+
+    function transitionToView(viewName) {
+      const preset = getViewPreset(viewName);
+      camTransition.targetPos.copy(preset.pos);
+      camTransition.targetLookAt.copy(preset.target);
+      camTransition.active = true;
+      setActiveViewButton(viewName);
+      pauseAutoTurnTemporarily();
+    }
+
+    viewButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        transitionToView(btn.dataset.view);
+      });
+    });
+
+    function updateAutoTurnButton() {
+      btnAutoTurn.textContent = `Auto-Turn: ${autoTurnEnabled ? 'On' : 'Off'}`;
+      btnAutoTurn.classList.toggle('active', autoTurnEnabled);
+    }
+
+    btnAutoTurn.addEventListener('click', () => {
+      autoTurnEnabled = !autoTurnEnabled;
+      updateAutoTurnButton();
+    });
+
+    btnReset.addEventListener('click', () => {
+      transitionToView('threeQuarter');
+    });
+
+    function pauseAutoTurnTemporarily() {
+      isInteracting = true;
+      if (resumeTimer) clearTimeout(resumeTimer);
+      resumeTimer = setTimeout(() => {
+        isInteracting = false;
+      }, 2400);
+    }
+
+    controls.addEventListener('start', () => {
+      camTransition.active = false;
+      isInteracting = true;
+      if (resumeTimer) clearTimeout(resumeTimer);
+    });
+
+    controls.addEventListener('end', () => {
+      pauseAutoTurnTemporarily();
+    });
+
+    renderer.domElement.addEventListener('wheel', () => {
+      camTransition.active = false;
+      pauseAutoTurnTemporarily();
+    }, { passive: true });
+    renderer.domElement.addEventListener('touchstart', () => {
+      camTransition.active = false;
+      pauseAutoTurnTemporarily();
+    }, { passive: true });
+
+    // =========================================================================
+    // 9. RESPONSIVE RESIZE & ANIMATION LOOP
+    // =========================================================================
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      if (camTransition.active) {
+        const alpha = 1 - Math.exp(-7.5 * dt);
+        camera.position.lerp(camTransition.targetPos, alpha);
+        controls.target.lerp(camTransition.targetLookAt, alpha);
+        if (
+          camera.position.distanceTo(camTransition.targetPos) < 0.01 &&
+          controls.target.distanceTo(camTransition.targetLookAt) < 0.01
+        ) {
+          camera.position.copy(camTransition.targetPos);
+          controls.target.copy(camTransition.targetLookAt);
+          camTransition.active = false;
+        }
+      }
+
+      controls.autoRotate = autoTurnEnabled && !isInteracting && !camTransition.active;
+      controls.autoRotateSpeed = 0.85;
+
+      controls.update(dt);
+      renderer.render(scene, camera);
+    }
+
+    animate();
+  </script>
+</body>
+</html>
